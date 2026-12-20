@@ -44,7 +44,6 @@ def _load_game(request: HttpRequest) -> tuple[chess.Board, list[str], StoredGame
     if not all(isinstance(move_text, str) for move_text in moves):
         raise ValueError("Сохранённая партия повреждена.")
 
-    moves_uci = [move_text for move_text in moves if isinstance(move_text, str)]
     try:
         board = chess.Board(fen)
         if not board.is_valid():
@@ -60,7 +59,7 @@ def _load_game(request: HttpRequest) -> tuple[chess.Board, list[str], StoredGame
     except ValueError as exc:
         raise ValueError("Сохранённая партия повреждена.") from exc
 
-    game: StoredGame = {"fen": fen, "moves": moves_uci, "mode": mode}
+    game: StoredGame = {"fen": fen, "moves": moves, "mode": mode}
     return board, history, game
 
 

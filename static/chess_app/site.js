@@ -480,7 +480,7 @@ async function playMove(move) {
     isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && !engineError) await maybePlayBotTurn();
 }
 
 async function startNewGame() {
@@ -500,7 +500,7 @@ async function startNewGame() {
     isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && !engineError) await maybePlayBotTurn();
 }
 
 async function startPuzzle() {
@@ -539,7 +539,7 @@ async function loadCurrentGame() {
     isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && !engineError) await maybePlayBotTurn();
 }
 
 async function changeOpponentMode(nextMode) {

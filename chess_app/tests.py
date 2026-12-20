@@ -4,6 +4,7 @@ import chess
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from chess_app.models import PlayerProfile
 from chess_app.views import PUZZLE_FEN
 
 
@@ -87,7 +88,10 @@ class ChessSiteTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(result["lastMove"], "a8=N")
-        self.assertEqual(chess.Board(result["fen"]).piece_at(chess.A8), chess.Piece(chess.KNIGHT, chess.WHITE))
+        self.assertEqual(
+            chess.Board(result["fen"]).piece_at(chess.A8),
+            chess.Piece(chess.KNIGHT, chess.WHITE),
+        )
 
     def test_puzzle_is_loaded_on_server_and_checkmate_is_reported(self):
         start = self.client.post(reverse("start-puzzle")).json()
@@ -147,3 +151,98 @@ class ChessSiteTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+
+class AuthenticationTests(TestCase):
+    registration_data = {
+        "username": "chess-player",
+        "email": "player@example.com",
+        "password": "StrongPass!234",
+    }
+
+    def register(self, client=None, **overrides):
+        return (client or self.client).post(
+            reverse("auth-register"),
+            data=json.dumps({**self.registration_data, **overrides}),
+            content_type="application/json",
+        )
+
+    def test_registration_creates_profile_and_http_only_jwt_cookies(self):
+        response = self.register()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["username"], self.registration_data["username"])
+        self.assertEqual(response.json()["rating"], 1200)
+        self.assertTrue(PlayerProfile.objects.filter(user__username="chess-player").exists())
+        self.assertTrue(response.cookies["chess_access"]["httponly"])
+        self.assertTrue(response.cookies["chess_refresh"]["httponly"])
+        self.assertNotIn("access", response.json())
+        self.assertNotIn("refresh", response.json())
+
+    def test_email_login_sets_jwt_cookies_and_profile_endpoint_uses_them(self):
+        self.register()
+
+        response = self.client.post(
+            reverse("auth-login"),
+            data=json.dumps(
+                {"identifier": "PLAYER@example.com", "password": self.registration_data["password"]}
+            ),
+            content_type="application/json",
+        )
+        profile = self.client.get(reverse("auth-me"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.json()["email"], self.registration_data["email"])
+
+    def test_invalid_password_does_not_authenticate(self):
+        self.register()
+
+        response = self.client.post(
+            reverse("auth-login"),
+            data=json.dumps({"identifier": "chess-player", "password": "incorrect"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("chess_access", response.cookies)
+
+    def test_registration_rejects_case_insensitive_duplicate_email(self):
+        self.register()
+
+        response = self.register(email="PLAYER@example.com", username="another-player")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("email", response.json())
+
+    def test_refresh_rotates_and_blacklists_previous_refresh_token(self):
+        registration = self.register()
+        old_refresh = registration.cookies["chess_refresh"].value
+        self.client.cookies["chess_refresh"] = old_refresh
+
+        response = self.client.post(reverse("auth-refresh"), data="{}", content_type="application/json")
+        replay_client = Client()
+        replay_client.cookies["chess_refresh"] = old_refresh
+        replay = replay_client.post(
+            reverse("auth-refresh"),
+            data="{}",
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotEqual(response.cookies["chess_refresh"].value, old_refresh)
+        self.assertEqual(replay.status_code, 401)
+
+    def test_logout_clears_auth_cookies(self):
+        self.register()
+
+        response = self.client.post(reverse("auth-logout"), data="{}", content_type="application/json")
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.cookies["chess_access"].value, "")
+        self.assertEqual(response.cookies["chess_refresh"].value, "")
+
+    def test_homepage_explains_google_login_needs_server_configuration(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertContains(response, "Вход через Google настраивается администратором")

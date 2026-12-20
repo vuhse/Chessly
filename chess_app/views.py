@@ -3,6 +3,7 @@ from json import JSONDecodeError
 from typing import TypedDict
 
 import chess
+from django.conf import settings
 from django.http import HttpRequest, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -21,7 +22,7 @@ class StoredGame(TypedDict):
 
 @ensure_csrf_cookie
 def home(request: HttpRequest):
-    return render(request, "chess_app/home.html")
+    return render(request, "chess_app/home.html", {"google_oauth_enabled": settings.GOOGLE_OAUTH_ENABLED})
 
 
 def _load_game(request: HttpRequest) -> tuple[chess.Board, list[str], StoredGame] | None:

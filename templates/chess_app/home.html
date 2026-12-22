@@ -1,4 +1,5 @@
 {% load static %}
+{% load socialaccount %}
 <!doctype html>
 <html lang="ru">
 <head>
@@ -22,6 +23,7 @@
     </nav>
     <div class="topbar-actions">
       <span class="free-label"><span class="online-dot"></span> БЕСПЛАТНО</span>
+      <button class="auth-button" id="auth-button" type="button">Войти</button>
       <button class="settings-button" id="appearance-button" type="button" aria-label="Настроить оформление" title="Оформление">
         <span aria-hidden="true">⚙</span>
       </button>
@@ -149,6 +151,44 @@
     <span>Шахматы для всех. Бесплатно и без лишнего.</span>
     <a class="footer-credit" href="{% static 'chess_app/pieces/ATTRIBUTION.txt' %}">Авторы фигур</a>
   </footer>
+
+  <dialog class="auth-dialog" id="auth-dialog" aria-labelledby="auth-title">
+    <form method="dialog"><button class="dialog-close" aria-label="Закрыть окно входа">×</button></form>
+    <p class="eyebrow">ТВОЙ ШАХМАТНЫЙ ПРОФИЛЬ</p>
+    <h2 id="auth-title">Войди или создай аккаунт</h2>
+    <div class="auth-tabs" role="group" aria-label="Тип аккаунта">
+      <button class="auth-tab active" id="auth-login-tab" type="button" aria-pressed="true">Вход</button>
+      <button class="auth-tab" id="auth-register-tab" type="button" aria-pressed="false">Регистрация</button>
+    </div>
+    <form class="auth-form" id="auth-form">
+      <label id="auth-username-field" for="auth-username" hidden>
+        Имя игрока
+        <input id="auth-username" name="username" autocomplete="username" minlength="3" maxlength="150">
+      </label>
+      <label for="auth-identifier" id="auth-identifier-field">Email или имя игрока
+        <input id="auth-identifier" name="identifier" type="text" autocomplete="username" required>
+      </label>
+      <label for="auth-email" id="auth-email-field" hidden>Email
+        <input id="auth-email" name="email" type="email" autocomplete="email">
+      </label>
+      <label for="auth-password">Пароль
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="10" required>
+      </label>
+      <p class="auth-feedback" id="auth-feedback" role="status" aria-live="polite"></p>
+      <button class="primary-button" id="auth-submit" type="submit">Войти</button>
+    </form>
+    <div class="auth-divider"><span>или</span></div>
+    {% if google_oauth_enabled %}
+      <a class="google-login" href="{% provider_login_url 'google' process='login' %}"><span class="google-mark" aria-hidden="true">G</span> Продолжить с Google</a>
+    {% else %}
+      <p class="google-unavailable">Вход через Google настраивается администратором сайта.</p>
+    {% endif %}
+    <section class="account-summary" id="account-summary" hidden>
+      <p id="account-name"></p>
+      <p id="account-rating"></p>
+      <button class="secondary-button" id="auth-logout" type="button">Выйти</button>
+    </section>
+  </dialog>
 
   <dialog class="appearance-dialog" id="appearance-dialog" aria-labelledby="appearance-title">
     <form method="dialog"><button class="dialog-close" aria-label="Закрыть настройки">×</button></form>

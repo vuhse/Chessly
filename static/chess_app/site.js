@@ -286,6 +286,141 @@ async function fetchGame(url, method = "GET", payload = null) {
   return data;
 }
 
+let authMode = "login";
+let authenticatedUser = null;
+const authDialog = document.querySelector("#auth-dialog");
+const authForm = document.querySelector("#auth-form");
+
+function authRequest(url, method = "GET", payload = null) {
+  const options = { method, credentials: "same-origin" };
+  if (method !== "GET") {
+    options.headers = {
+      "Content-Type": "application/json",
+      "X-CSRFToken": getCsrfToken(),
+    };
+    options.body = JSON.stringify(payload || {});
+  }
+  return fetch(url, options);
+}
+
+function authErrorMessage(data) {
+  if (typeof data.detail === "string") return data.detail;
+  for (const [field, messages] of Object.entries(data)) {
+    const message = Array.isArray(messages) ? messages[0] : messages;
+    if (typeof message === "string") return `${field}: ${message}`;
+  }
+  return "Не удалось выполнить запрос. Попробуйте ещё раз.";
+}
+
+function renderAuth() {
+  const signedIn = Boolean(authenticatedUser);
+  document.querySelector("#auth-button").textContent = signedIn
+    ? authenticatedUser.username
+    : authMode === "register" ? "Создать аккаунт" : "Войти";
+  document.querySelector("#auth-form").hidden = signedIn;
+  document.querySelector(".auth-tabs").hidden = signedIn;
+  document.querySelector(".auth-divider").hidden = signedIn;
+  document.querySelector(".google-login")?.toggleAttribute("hidden", signedIn);
+  document.querySelector(".google-unavailable")?.toggleAttribute("hidden", signedIn);
+  document.querySelector("#account-summary").hidden = !signedIn;
+  document.querySelector("#account-name").textContent = signedIn
+    ? `${authenticatedUser.username} · ${authenticatedUser.email}`
+    : "";
+  document.querySelector("#account-rating").textContent = signedIn
+    ? `Рейтинг: ${authenticatedUser.rating}`
+    : "";
+}
+
+function setAuthMode(nextMode) {
+  authMode = nextMode;
+  const registering = authMode === "register";
+  document.querySelector("#auth-login-tab").classList.toggle("active", !registering);
+  document.querySelector("#auth-login-tab").setAttribute("aria-pressed", String(!registering));
+  document.querySelector("#auth-register-tab").classList.toggle("active", registering);
+  document.querySelector("#auth-register-tab").setAttribute("aria-pressed", String(registering));
+  document.querySelector("#auth-title").textContent = registering ? "Создай аккаунт" : "Войди в профиль";
+  document.querySelector("#auth-submit").textContent = registering ? "Зарегистрироваться" : "Войти";
+  document.querySelector("#auth-username-field").hidden = !registering;
+  document.querySelector("#auth-email-field").hidden = !registering;
+  document.querySelector("#auth-identifier-field").hidden = registering;
+  document.querySelector("#auth-username").required = registering;
+  document.querySelector("#auth-email").required = registering;
+  document.querySelector("#auth-identifier").required = !registering;
+  document.querySelector("#auth-password").autocomplete = registering ? "new-password" : "current-password";
+  document.querySelector("#auth-feedback").textContent = "";
+  renderAuth();
+}
+
+async function loadAuthenticatedUser() {
+  const response = await authRequest("/api/auth/me/");
+  if (response.ok) {
+    authenticatedUser = await response.json();
+    renderAuth();
+    return;
+  }
+  if (response.status !== 401) {
+    document.querySelector("#auth-feedback").textContent = "Не удалось загрузить профиль.";
+    return;
+  }
+  const refreshed = await authRequest("/api/auth/refresh/", "POST");
+  if (refreshed.ok) authenticatedUser = await refreshed.json();
+  renderAuth();
+}
+
+document.querySelector("#auth-button").addEventListener("click", async () => {
+  if (!authenticatedUser) {
+    setAuthMode("login");
+    authDialog.showModal();
+    return;
+  }
+  const response = await authRequest("/api/auth/me/");
+  if (response.ok) authenticatedUser = await response.json();
+  renderAuth();
+  authDialog.showModal();
+});
+document.querySelector("#auth-login-tab").addEventListener("click", () => setAuthMode("login"));
+document.querySelector("#auth-register-tab").addEventListener("click", () => setAuthMode("register"));
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const feedback = document.querySelector("#auth-feedback");
+  const formData = new FormData(authForm);
+  const payload = authMode === "register"
+    ? {
+      username: formData.get("username"),
+      email: formData.get("email"),
+      password: formData.get("password"),
+    }
+    : {
+      identifier: formData.get("identifier"),
+      password: formData.get("password"),
+    };
+  const endpoint = authMode === "register" ? "/api/auth/register/" : "/api/auth/login/";
+  document.querySelector("#auth-submit").disabled = true;
+  feedback.textContent = "";
+  try {
+    const response = await authRequest(endpoint, "POST", payload);
+    const data = await response.json();
+    if (!response.ok) throw new Error(authErrorMessage(data));
+    authenticatedUser = data;
+    renderAuth();
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    document.querySelector("#auth-submit").disabled = false;
+  }
+});
+document.querySelector("#auth-logout").addEventListener("click", async () => {
+  const response = await authRequest("/api/auth/logout/", "POST");
+  if (!response.ok) {
+    document.querySelector("#auth-feedback").textContent = "Не удалось завершить сеанс.";
+    return;
+  }
+  authenticatedUser = null;
+  renderAuth();
+  setAuthMode("login");
+});
+loadAuthenticatedUser();
+
 function rejectEngineRequests(error) {
   engineFailure = error;
   if (engineInitializationReject) engineInitializationReject(error);
@@ -480,7 +615,7 @@ async function playMove(move) {
     isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && !engineError) await maybePlayBotTurn();
 }
 
 async function startNewGame() {
@@ -500,7 +635,7 @@ async function startNewGame() {
     isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && !engineError) await maybePlayBotTurn();
 }
 
 async function startPuzzle() {
@@ -539,7 +674,7 @@ async function loadCurrentGame() {
     isSubmittingMove = false;
     render();
   }
-  if (!requestError) await maybePlayBotTurn();
+  if (!requestError && !engineError) await maybePlayBotTurn();
 }
 
 async function changeOpponentMode(nextMode) {
